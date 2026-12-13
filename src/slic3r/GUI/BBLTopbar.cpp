@@ -14,6 +14,7 @@
 #include "libslic3r/Log.hpp"
 
 #define TOPBAR_ICON_SIZE  18
+static constexpr int OMEN_LOGO_SIZE = 20;
 
 using namespace Slic3r;
 
@@ -203,10 +204,9 @@ void BBLTopbar::Init(wxFrame* parent)
 
     this->AddSpacer(5);
 
-    /*wxBitmap logo_bitmap = create_scaled_bitmap("topbar_logo", nullptr, TOPBAR_ICON_SIZE);
-    wxAuiToolBarItem* logo_item = this->AddTool(ID_LOGO, "", logo_bitmap);
-    logo_item->SetHoverBitmap(logo_bitmap);
-    logo_item->SetActive(false);*/
+    AddTool(ID_LOGO, "", create_scaled_bitmap("omen-print-logo", this, OMEN_LOGO_SIZE),
+            wxString::Format(_L("About %s"), "Omen Bambu Studio"), wxITEM_NORMAL);
+    AddDipSpacer(5);
 
     wxBitmap file_bitmap = create_scaled_bitmap("topbar_file", nullptr, TOPBAR_ICON_SIZE);
     m_file_menu_item = this->AddTool(ID_TOP_FILE_MENU, _L("File"), file_bitmap, wxEmptyString, wxITEM_NORMAL);
@@ -312,6 +312,7 @@ void BBLTopbar::Init(wxFrame* parent)
     this->Bind(wxEVT_MOTION, &BBLTopbar::OnMouseMotion, this);
     this->Bind(wxEVT_MOUSE_CAPTURE_LOST, &BBLTopbar::OnMouseCaptureLost, this);
     this->Bind(wxEVT_MENU_CLOSE, &BBLTopbar::OnMenuClose, this);
+    this->Bind(wxEVT_AUITOOLBAR_TOOL_DROPDOWN, [](wxAuiToolBarEvent&) { Slic3r::GUI::about(); }, ID_LOGO);
     this->Bind(wxEVT_AUITOOLBAR_TOOL_DROPDOWN, &BBLTopbar::OnFileToolItem, this, ID_TOP_FILE_MENU);
     this->Bind(wxEVT_AUITOOLBAR_TOOL_DROPDOWN, &BBLTopbar::OnDropdownToolItem, this, ID_TOP_DROPDOWN_MENU);
     this->Bind(wxEVT_AUITOOLBAR_TOOL_DROPDOWN, &BBLTopbar::OnCalibToolItem, this, ID_CALIB);
@@ -509,8 +510,8 @@ void BBLTopbar::Rescale() {
     int em = em_unit(this);
     wxAuiToolBarItem* item;
 
-    /*item = this->FindTool(ID_LOGO);
-    item->SetBitmap(create_scaled_bitmap("topbar_logo", nullptr, TOPBAR_ICON_SIZE));*/
+    item = this->FindTool(ID_LOGO);
+    item->SetBitmap(create_scaled_bitmap("omen-print-logo", this, OMEN_LOGO_SIZE));
 
     item = this->FindTool(ID_TOP_FILE_MENU);
     item->SetBitmap(create_scaled_bitmap("topbar_file", this, TOPBAR_ICON_SIZE));

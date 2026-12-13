@@ -1,4 +1,5 @@
 ﻿#include "MsgDialog.hpp"
+#include "OmenRelease.hpp"
 
 #include <wx/settings.h>
 #include <wx/sizer.h>
@@ -858,7 +859,6 @@ Newer3mfVersionDialog::Newer3mfVersionDialog(wxWindow *parent, const Semver *fil
 wxBoxSizer *Newer3mfVersionDialog::get_msg_sizer()
 {
     wxBoxSizer *vertical_sizer     = new wxBoxSizer(wxVERTICAL);
-    bool        file_version_newer = (*m_file_version) > (*m_cloud_version);
     wxStaticText *text1;
     wxBoxSizer *     horizontal_sizer = new wxBoxSizer(wxHORIZONTAL);
     wxString    msg_str;
@@ -866,12 +866,7 @@ wxBoxSizer *Newer3mfVersionDialog::get_msg_sizer()
     wxString version_str = wxString::Format(_L("The 3mf file is version %s, current version: %s"), m_file_version->to_string(), app_version.to_string());
     text1 = new wxStaticText(this, wxID_ANY, version_str);
 
-    std::string download_url = "https://github.com/bambulab/BambuStudio/releases";
-    if (!file_version_newer && wxGetApp().app_config->has("app", "cloud_software_url")) {
-        std::string cloud_url = wxGetApp().app_config->get("app", "cloud_software_url");
-        if (!cloud_url.empty())
-            download_url = cloud_url;
-    }
+    const wxString download_url = wxString::FromUTF8(OmenRelease::releases);
     wxStaticText *   text2         = new wxStaticText(this, wxID_ANY,
         _L("Importing a newer 3mf file may cause compatibility issues. We recommend downloading the latest version before use. Please click"));
     wxHyperlinkCtrl *download_link = new wxHyperlinkCtrl(this, wxID_ANY, _L("Download Latest Version"), download_url);
@@ -909,13 +904,7 @@ wxBoxSizer *Newer3mfVersionDialog::get_btn_sizer()
 
         m_update_btn->Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent &e) {
             EndModal(wxID_OK);
-            if (wxGetApp().app_config->has("app", "cloud_software_url")) {
-                std::string download_url = wxGetApp().app_config->get("app", "cloud_software_url");
-                wxLaunchDefaultBrowser(download_url);
-            } else {
-                BOOST_LOG_TRIVIAL(info) << "Bambu Studio conf has no cloud_software_url and file_version: " << m_file_version->to_string()
-                                        << " and cloud_version: " << m_cloud_version->to_string();
-            }
+            wxLaunchDefaultBrowser(wxString::FromUTF8(OmenRelease::releases));
         });
     }
 

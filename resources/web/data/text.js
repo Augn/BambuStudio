@@ -1,7 +1,7 @@
 var LangText={
 	"en": {
-		"t1": "Welcome to Bambu Studio",
-		"t2": "Bambu Studio will be setup in several steps. Let's start!",
+		"t1": "Welcome to Omen Bambu Studio",
+		"t2": "Set up your printer and filaments in a few steps.",
 		"t3": "User Agreement",
 		"t4": "Disagree",
 		"t5": "Agree",
@@ -270,8 +270,8 @@ var LangText={
 		"t407": "Decline"
 	},
 	"zh_CN": {
-		"t1": "欢迎使用Bambu Studio",
-		"t2": "Bambu Studio需要几步安装步骤，让我们开始吧！",
+		"t1": "欢迎使用 Omen Bambu Studio",
+		"t2": "只需几步，即可完成打印机和耗材设置。",
 		"t3": "用户使用协议",
 		"t4": "拒绝",
 		"t5": "同意",

@@ -1,5 +1,6 @@
 #include "libslic3r/Technologies.hpp"
 #include "GUI_App.hpp"
+#include "OmenUpdates.hpp"
 #include "WebViewSecurity.hpp"
 #include "BindDialog.hpp"
 #include "GUI_Init.hpp"
@@ -407,10 +408,9 @@ public:
         BitmapCache bmp_cache;
         int logo_margin = FromDIP(72 * m_scale);
         int logo_size = FromDIP(122 * m_scale);
-        int logo_width = FromDIP(94 * m_scale);
-        wxBitmap logo_bmp = *bmp_cache.load_svg("splash_logo", logo_size, logo_size);
+        if (const auto *logo = bmp_cache.load_png("omen-print-logo", logo_size, logo_size))
+            memDc.DrawBitmap(*logo, (width - logo->GetWidth()) / 2, top_margin + title_rect.GetHeight() + logo_margin, true);
         int logo_y = top_margin + title_rect.GetHeight() + logo_margin;
-        memDc.DrawBitmap(logo_bmp, (width - logo_width) / 2, logo_y, true);
 
         // calculate position for the dynamic text
         int text_margin = FromDIP(80 * m_scale);
@@ -498,10 +498,10 @@ private:
         void init(wxFont init_font)
         {
             // title
-            title = wxGetApp().is_editor() ? SLIC3R_APP_FULL_NAME : GCODEVIEWER_APP_NAME;
+            title = wxGetApp().is_editor() ? "Omen Bambu Studio" : GCODEVIEWER_APP_NAME;
 
             // dynamically get the version to display
-            version = _L("V") + " " + GUI_App::format_display_version();
+            version = "v" + wxString::FromUTF8(OmenRelease::version);
 
             // credits infornation
             credits = "";
@@ -2768,10 +2768,9 @@ bool GUI_App::confirm_mesh_paint_warning()
 void GUI_App::init_app_config()
 {
 	// Profiles for the alpha are stored into the PrusaSlicer-alpha directory to not mix with the current release.
-    SetAppName(SLIC3R_APP_KEY);
-//	SetAppName(SLIC3R_APP_KEY "-alpha");
-//  SetAppName(SLIC3R_APP_KEY "-beta");
-//	SetAppDisplayName(SLIC3R_APP_NAME);
+    // Separate local settings and the WebView2 profile from stock Studio.
+    // The translation catalog and network protocol retain their original IDs.
+    SetAppName("OmenBambuStudio");
 
 	// Set the Slic3r data directory at the Slic3r XS module.
 	// Unix: ~/ .Slic3r
@@ -2847,20 +2846,7 @@ void GUI_App::init_app_config()
         auto loglevel = wxGetApp().app_config->get("severity_level");
         Slic3r::set_logging_level(Slic3r::level_string_to_boost(loglevel));
     }
-    else {
-#ifdef _WIN32
-        // update associate files from registry information
-        if (is_associate_files(L"3mf")) {
-            app_config->set("associate_3mf", "true");
-        }
-        if (is_associate_files(L"stl")) {
-            app_config->set("associate_stl", "true");
-        }
-        if (is_associate_files(L"step") && is_associate_files(L"stp")) {
-            app_config->set("associate_step", "true");
-        }
-#endif // _WIN32
-    }
+    // A new portable profile must not claim the stock installation's file associations.
 }
 
 void GUI_App::update_log_sink_region()
@@ -6139,7 +6125,7 @@ void GUI_App::on_http_error(wxCommandEvent &evt)
     // Version limit
     if (code == HttpErrorVersionLimited) {
         if (!m_show_error_msgdlg) {
-            MessageDialog msg_dlg(nullptr, _L("The Bambu Studio version is too old to enable cloud service. Please download the latest version from Bambu Lab website."), "", wxAPPLY | wxOK);
+            MessageDialog msg_dlg(nullptr, wxString::FromUTF8("当前内核版本过旧，无法使用拓竹云服务。请在「帮助 → 检查新版本」中查看是否有兼容的 Omen 版本。"), "", wxAPPLY | wxOK);
             m_show_error_msgdlg = true;
             auto modal_result = msg_dlg.ShowModal();
             m_show_error_msgdlg = false;
@@ -6333,43 +6319,6 @@ void GUI_App::reset_to_active()
     last_active_point = std::chrono::system_clock::now();
 }
 
-void GUI_App::check_update(bool show_tips, int by_user)
-{
-    if (version_info.version_str.empty() || version_info.url.empty()) {
-        check_beta_version();
-        return;
-    }
-
-    auto curr_version = Semver::parse(SLIC3R_VERSION);
-    auto remote_version = Semver::parse(version_info.version_str);
-    if (curr_version && remote_version && (*remote_version > *curr_version)) {
-        wxGetApp().app_config->set("app", "cloud_version", version_info.version_str);
-        if (version_info.force_upgrade) {
-            wxGetApp().app_config->set_bool("force_upgrade", version_info.force_upgrade);
-            wxGetApp().app_config->set("upgrade", "force_upgrade", true);
-            wxGetApp().app_config->set("upgrade", "description", version_info.description);
-            wxGetApp().app_config->set("upgrade", "version", version_info.version_str);
-            wxGetApp().app_config->set("upgrade", "url", version_info.url);
-            GUI::wxGetApp().enter_force_upgrade();
-        }
-        else {
-            GUI::wxGetApp().request_new_version(by_user);
-        }
-    } else {
-        wxGetApp().app_config->set("upgrade", "force_upgrade", false);
-
-        // When the beta channel is enabled, defer the "newest version" toast to
-        // check_beta_version(): the stable channel says no, but GitHub may still have
-        // a newer beta. Showing the toast now would contradict the beta dialog that
-        // pops up moments later from the async GitHub check.
-        if (show_tips && app_config->get("enable_beta_version_update") != "true") {
-            this->no_new_version();
-        } else {
-            check_beta_version(show_tips);
-        }
-    }
-}
-
 PolicyCheckResult GUI_App::check_version_policy(PolicyCheckPoint point)
 {
     try {
@@ -6460,210 +6409,73 @@ bool GUI_App::check_send_print_version_policy()
     return run_policy_guard_dialog(mainframe, result);
 }
 
+namespace {
+void query_omen_releases(bool manual, bool include_preview)
+{
+    auto finish = [manual, include_preview](const std::string &body, unsigned status) {
+        const auto feed = nlohmann::json::parse(body, nullptr, false);
+        const bool valid = status == 200 && feed.is_array();
+        const auto latest = OmenRelease::select(feed, include_preview);
+        if (!wxTheApp) return;
+        wxTheApp->CallAfter([manual, valid, latest] {
+            auto &app = wxGetApp();
+            if (app.is_closing() || !app.mainframe) return;
+            const wxString title = wxString::FromUTF8("Omen Bambu Studio · 检查更新");
+            const wxString current = wxString::FromUTF8(OmenRelease::version);
+            if (!latest) {
+                if (manual) {
+                    const auto message = valid
+                        ? "当前发布渠道还没有可用的 Windows x64 更新包。"
+                        : "暂时无法从 GitHub 获取更新信息，请稍后重试。";
+                    wxMessageBox(wxString::FromUTF8(message), title, wxOK | (valid ? wxICON_INFORMATION : wxICON_WARNING), app.mainframe);
+                }
+                return;
+            }
+            const auto local = OmenRelease::parse_version(OmenRelease::version);
+            if (!local || latest->number <= *local) {
+                if (manual)
+                    wxMessageBox("Omen " + current + wxString::FromUTF8(" 已是当前渠道的最新版本。"), title, wxOK | wxICON_INFORMATION, app.mainframe);
+                return;
+            }
+            if (!manual && app.app_config->get("omen_skip_version") == latest->label) return;
+            const auto text = wxString::FromUTF8("发现 Omen 新版本 ") + wxString::FromUTF8(latest->label.c_str()) +
+                wxString::FromUTF8("，当前版本为 ") + current +
+                wxString::FromUTF8("。\n\n是否在浏览器中下载 Windows x64 便携包？\n更新前请保存项目并退出程序。解压时保留原 configuration 目录。");
+            wxRichMessageDialog dialog(app.mainframe, text, title, wxYES_NO | wxNO_DEFAULT | wxICON_INFORMATION);
+            dialog.SetYesNoLabels(wxString::FromUTF8("前往下载"), wxString::FromUTF8("暂不下载"));
+            if (!manual) dialog.ShowCheckBox(wxString::FromUTF8("跳过此版本"));
+            const int action = dialog.ShowModal();
+            if (action == wxID_YES)
+                wxLaunchDefaultBrowser(wxString::FromUTF8(latest->download.c_str()));
+            else if (!manual && action == wxID_NO && dialog.IsCheckBoxChecked())
+                app.app_config->set("omen_skip_version", latest->label);
+        });
+    };
+    Slic3r::Http::get(OmenRelease::api)
+        .header("Accept", "application/vnd.github+json")
+        .timeout_connect(8).timeout_max(20).size_limit(4 * 1024 * 1024)
+        .on_complete(finish)
+        .on_error([finish](const std::string &, const std::string &, unsigned status) { finish("", status); })
+        .perform();
+}
+} // namespace
+
 void GUI_App::check_new_version(bool show_tips, int by_user)
 {
-    std::string platform = "windows";
+    if (app_config->get("enable_beta_version_update") == "true")
+        check_beta_version(show_tips || by_user != 0);
+    else
+        check_update(show_tips, by_user);
+}
 
-#ifdef __WINDOWS__
-    platform = "windows";
-#endif
-#ifdef __APPLE__
-    platform = "macos";
-#endif
-#ifdef __LINUX__
-    platform = "linux";
-#endif
-    std::string query_params = (boost::format("?name=slicer&version=%1%&guide_version=%2%")
-        % VersionInfo::convert_full_version(SLIC3R_VERSION)
-        % VersionInfo::convert_full_version("0.0.0.1")
-        ).str();
-
-    std::string url = get_http_url(app_config->get_country_code()) + query_params;
-    Slic3r::Http http = Slic3r::Http::get(url);
-
-    http.header("accept", "application/json")
-        .timeout_connect(TIMEOUT_CONNECT)
-        .timeout_max(TIMEOUT_RESPONSE)
-        .on_complete([this, show_tips, by_user](std::string body, unsigned) {
-        try {
-            json j = json::parse(body);
-            if (j.contains("message")) {
-                if (j["message"].get<std::string>() == "success") {
-                    if (j.contains("software")) {
-                        if (j["software"].empty()) {
-                            // Same reasoning as in check_update(): suppress the toast when
-                            // the beta channel is enabled so it cannot contradict the beta
-                            // release dialog raised by the async GitHub check below.
-                            if (show_tips && app_config->get("enable_beta_version_update") != "true") {
-                                this->no_new_version();
-                            } else {
-                                check_beta_version(show_tips);
-                            }
-                        }
-                        else {
-                            if (j["software"].contains("url")
-                                && j["software"].contains("version")
-                                && j["software"].contains("description")) {
-                                version_info.url = j["software"]["url"].get<std::string>();
-                                version_info.version_str = j["software"]["version"].get<std::string>();
-                                version_info.description = j["software"]["description"].get<std::string>();
-
-                                wxGetApp().app_config->set_str("app", "cloud_software_url", version_info.url);
-                            }
-                            if (j["software"].contains("force_update")) {
-                                version_info.force_upgrade = j["software"]["force_update"].get<bool>();
-                            }
-                            CallAfter([this, show_tips, by_user](){
-                                this->check_update(show_tips, by_user);
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        catch (...) {
-            BOOST_LOG_TRIVIAL(warning) << current_exception_message();
-            ;
-        }
-            })
-        .on_error([this](std::string body, std::string error, unsigned int status) {
-            handle_http_error(status, body);
-            BOOST_LOG_TRIVIAL(error) << "check new version error" << body;
-    }).perform();
+void GUI_App::check_update(bool show_tips, int by_user)
+{
+    query_omen_releases(show_tips || by_user != 0, false);
 }
 
 void GUI_App::check_beta_version(bool show_tips_when_no_beta)
 {
-    // When the beta channel is off the stable callers have already shown the toast
-    // (see check_update / check_new_version), so we just bail out here.
-    if (app_config->get("enable_beta_version_update") != "true") {
-        return;
-    }
-
-    std::string platform = "windows";
-
-#ifdef __WINDOWS__
-    platform = "windows";
-#endif
-#ifdef __APPLE__
-    platform = "macos";
-#endif
-#ifdef __LINUX__
-    platform = "linux";
-#endif
-
-    std::string repoOwner = "bambulab"; // The owner of repository
-    std::string repoName = "BambuStudio";   // The name of repository
-    //"https://api.github.com/repos/bambulab/BambuStudio/releases"
-    std::string url = "https://api.github.com/repos/" + repoOwner + "/" + repoName + "/releases";
-
-    Slic3r::Http http = Slic3r::Http::get(url);
-
-    http.header("accept", "application/json")
-        .timeout_connect(TIMEOUT_CONNECT)
-        .timeout_max(TIMEOUT_RESPONSE)
-        .on_complete([this, platform, show_tips_when_no_beta](std::string body, unsigned) {
-        try {
-            json versions = json::parse(body, nullptr, false);
-            for (auto version : versions){
-                if (version.contains("prerelease") && version.contains("assets") && version.contains("tag_name") && version.contains("html_url")) {
-                    bool is_beta_version = version["prerelease"];
-                    if (is_beta_version){
-                        std::regex version_regex(R"((\d+)\.(\d+)\.(\d+)\.(\d+))");
-                        std::smatch match;
-                        std::string version_str = "";
-                        std::string tag_name = version["tag_name"];
-                        if (std::regex_search(tag_name, match, version_regex)) {
-                            version_str = match[0];
-                        }
-                        version_info.version_str = version_str;
-                        auto assets = version["assets"];
-                        for (auto asset : assets){
-                            if (asset.contains("browser_download_url")){
-                                std::string url = asset["browser_download_url"];
-                                if ((platform == "windows" && url.find(".exe") != std::string::npos)
-                                    || (platform == "linux" && url.find(".AppImage") != std::string::npos)
-                                    || (platform == "macos" && url.find(".dmg") != std::string::npos))
-                                {
-                                    version_info.url = url;
-                                    version_info.description = "###" + std::string(version["html_url"]) + "###";
-                                    version_info.force_upgrade = false;
-                                    CallAfter([this, show_tips_when_no_beta]() {
-                                        auto fallback_tips = [this, show_tips_when_no_beta]() {
-                                            if (show_tips_when_no_beta) {
-                                                this->no_new_version();
-                                            }
-                                        };
-
-                                        if (version_info.version_str.empty() || version_info.url.empty()) {
-                                            return;
-                                        }
-
-                                        auto curr_version   = Semver::parse(SLIC3R_VERSION);
-                                        auto remote_version = Semver::parse(version_info.version_str);
-                                        if (curr_version && remote_version && (*remote_version > *curr_version)) {
-                                            std::string skip_ver = app_config->get("app", "skip_version");
-                                            if (!skip_ver.empty() && version_info.version_str <= skip_ver) {
-                                                fallback_tips();
-                                                return;
-                                            }
-
-                                            BetaVersionDialog beta_dlg(this->mainframe);
-                                            beta_dlg.updateContent(
-                                                wxString::FromUTF8(version_info.version_str),
-                                                wxString::FromUTF8(SLIC3R_VERSION));
-
-                                            switch (beta_dlg.ShowModal()) {
-                                            case wxID_YES:
-                                                GUI::wxGetApp().request_new_version(2);
-                                                break;
-                                            case wxID_CANCEL:
-                                                // Triggered only by the explicit
-                                                // "Don't show me Beta updates again" button.
-                                                app_config->set("enable_beta_version_update", "false");
-                                                break;
-                                            case wxID_NO:
-                                                wxGetApp().set_skip_version(true);
-                                                break;
-                                            case wxID_CLOSE:
-                                                // Window close (X): dismiss the dialog without
-                                                // touching the beta-channel preference or
-                                                // skip_version. Same as default, listed
-                                                // explicitly to document the intent.
-                                                break;
-                                            default:
-                                                break;
-                                            }
-                                        } else {
-                                            fallback_tips();
-                                        }
-                                    });
-                                }
-                            }
-                        }
-                        // Newest beta located and scheduled; stop scanning older entries.
-                        return;
-                    }
-                }
-            }
-            // No beta release exists across all GitHub releases (e.g. the newest
-            // release is stable). Fall back to the regular "no new version" toast
-            // instead of silently returning after inspecting only the first entry.
-            CallAfter([this, show_tips_when_no_beta]() {
-                if (show_tips_when_no_beta) {
-                    this->no_new_version();
-                }
-            });
-        }
-        catch (...) {
-            BOOST_LOG_TRIVIAL(warning) << current_exception_message();
-            ;
-        }
-            })
-        .on_error([this](std::string body, std::string error, unsigned int status) {
-                handle_http_error(status, body);
-                BOOST_LOG_TRIVIAL(error) << "check new version error" << body;
-            }).perform();
+    query_omen_releases(show_tips_when_no_beta, true);
 }
 
 void GUI_App::check_cert()

@@ -471,6 +471,9 @@ void Http::priv::http_perform()
 }
 
 Http::Http(const std::string &url) : p(new priv(url)) {
+    // Public GitHub requests must not carry the device UUID or Bambu service headers.
+    if (url.rfind("https://api.github.com/", 0) == 0)
+        return;
 
     std::lock_guard<std::mutex> l(g_mutex);
 	for (auto it = extra_headers.begin(); it != extra_headers.end(); it++)

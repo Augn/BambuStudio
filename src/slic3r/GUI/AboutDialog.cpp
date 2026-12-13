@@ -1,5 +1,6 @@
 #include "AboutDialog.hpp"
 #include "I18N.hpp"
+#include "OmenRelease.hpp"
 
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/BuildInfo.hpp"
@@ -15,11 +16,17 @@
 namespace Slic3r {
 namespace GUI {
 
+static wxString omen_version_text()
+{
+    return "Omen " + wxString::FromUTF8(OmenRelease::version) + "    |    Bambu Studio " +
+           wxString::FromUTF8(GUI_App::format_display_version().c_str());
+}
+
 AboutDialogLogo::AboutDialogLogo(wxWindow* parent)
     : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize)
 {
     this->SetBackgroundColour(*wxWHITE);
-    this->logo = ScalableBitmap(this, Slic3r::var("BambuStudio_192px.png"), wxBITMAP_TYPE_PNG);
+    this->logo = ScalableBitmap(this, "omen-print-logo", 104);
     this->SetMinSize(this->logo.GetBmpSize());
 
     this->Bind(wxEVT_PAINT, &AboutDialogLogo::onRepaint, this);
@@ -252,7 +259,7 @@ void CopyrightsDialog::onCloseDialog(wxEvent &)
 }
 
 AboutDialog::AboutDialog()
-    : DPIDialog(static_cast<wxWindow *>(wxGetApp().mainframe),wxID_ANY,from_u8((boost::format(_utf8(L("About %s"))) % (wxGetApp().is_editor() ? SLIC3R_APP_FULL_NAME : GCODEVIEWER_APP_NAME)).str()),wxDefaultPosition,
+    : DPIDialog(static_cast<wxWindow *>(wxGetApp().mainframe),wxID_ANY,from_u8((boost::format(_utf8(L("About %s"))) % (wxGetApp().is_editor() ? "Omen Bambu Studio" : GCODEVIEWER_APP_NAME)).str()),wxDefaultPosition,
         wxDefaultSize, /*wxCAPTION*/wxDEFAULT_DIALOG_STYLE)
 {
     SetFont(wxGetApp().normal_font());
@@ -261,12 +268,10 @@ AboutDialog::AboutDialog()
     std::string icon_path = (boost::format("%1%/images/BambuStudioTitle.ico") % resources_dir()).str();
     SetIcon(wxIcon(encode_path(icon_path.c_str()), wxBITMAP_TYPE_ICO));
 
-    wxPanel *m_panel = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(560), FromDIP(237)), wxTAB_TRAVERSAL);
-
-    wxBoxSizer *panel_versizer = new wxBoxSizer(wxVERTICAL);
+    wxPanel *m_panel = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(560), -1), wxTAB_TRAVERSAL);
+    m_panel->SetBackgroundColour(*wxWHITE);
     wxBoxSizer *vesizer  = new wxBoxSizer(wxVERTICAL);
-
-    m_panel->SetSizer(panel_versizer);
+    m_panel->SetSizer(vesizer);
 
     wxBoxSizer *ver_sizer = new wxBoxSizer(wxVERTICAL);
 
@@ -274,49 +279,39 @@ AboutDialog::AboutDialog()
     main_sizer->Add(m_panel, 1, wxEXPAND | wxALL, 0);
     main_sizer->Add(ver_sizer, 0, wxEXPAND | wxALL, 0);
 
-    // logo
-    m_logo_bitmap = ScalableBitmap(this, "BambuStudio_about", 250);
-    m_logo = new wxStaticBitmap(this, wxID_ANY, m_logo_bitmap.bmp(), wxDefaultPosition,wxDefaultSize, 0);
-    m_logo->SetSizer(vesizer);
-
-    panel_versizer->Add(m_logo, 1, wxALL | wxEXPAND, 0);
+    vesizer->AddSpacer(FromDIP(28));
+    m_logo_bitmap = ScalableBitmap(m_panel, "omen-print-logo", 104);
+    m_logo = new wxStaticBitmap(m_panel, wxID_ANY, m_logo_bitmap.bmp());
+    vesizer->Add(m_logo, 0, wxALIGN_CENTER_HORIZONTAL);
+    auto *brand = new wxStaticText(m_panel, wxID_ANY, "Omen Bambu Studio");
+    brand->SetFont(Label::Head_24);
+    brand->SetForegroundColour(wxColour("#262E30"));
+    vesizer->Add(brand, 0, wxTOP | wxALIGN_CENTER_HORIZONTAL, FromDIP(14));
 
     // version
     {
-        vesizer->Add(0, FromDIP(165), 1, wxEXPAND, FromDIP(5));
-        auto version_text = GUI_App::format_display_version();
+        auto version_string = omen_version_text();
 #if BBL_INTERNAL_TESTING
         wxString versionText    = BBL_INTERNAL_TESTING == 1 ? _L("Internal Version") : _L("Beta Version");
-        auto     version_string = versionText + " " + std::string(version_text);
-#else
-        auto version_string = _L("Version") + " " + std::string(version_text);
+        version_string = versionText + " " + version_string;
 #endif
-        wxStaticText* version = new wxStaticText(this, wxID_ANY, version_string.c_str(), wxDefaultPosition, wxDefaultSize);
-        wxFont version_font = GetFont();
-        #ifdef __WXMSW__
-        version_font.SetPointSize(version_font.GetPointSize()-1);
-        #else
-            version_font.SetPointSize(11);
-        #endif
-        version_font.SetPointSize(FromDIP(16));
-        version->SetFont(version_font);
-        version->SetForegroundColour(wxColour("#FFFFFD"));
-        version->SetBackgroundColour(wxColour("#00AF42"));
-        vesizer->Add(version, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(5));
+        auto *version = new wxStaticText(m_panel, wxID_ANY, version_string);
+        version->SetFont(Label::Body_14);
+        version->SetForegroundColour(wxColour(107, 107, 107));
+        vesizer->Add(version, 0, wxTOP | wxALIGN_CENTER_HORIZONTAL, FromDIP(6));
 #if BBL_INTERNAL_TESTING
         wxString plugin_version = wxString::Format("Plugin Version: %s", wxGetApp().getAgent() ? wxGetApp().getAgent()->get_version() : "");
-        wxStaticText *plugin_version_text = new wxStaticText(this, wxID_ANY, plugin_version, wxDefaultPosition, wxDefaultSize);
+        wxStaticText *plugin_version_text = new wxStaticText(m_panel, wxID_ANY, plugin_version, wxDefaultPosition, wxDefaultSize);
         plugin_version_text->SetForegroundColour(wxColour("#FFFFFE"));
         plugin_version_text->SetBackgroundColour(wxColour("#00AF42"));
         vesizer->Add(plugin_version_text, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(5));
 
         wxString build_time = wxString::Format("Build Time: %s", std::string(Slic3r::build_time()));
-        wxStaticText* build_time_text = new wxStaticText(this, wxID_ANY, build_time, wxDefaultPosition, wxDefaultSize);
+        wxStaticText* build_time_text = new wxStaticText(m_panel, wxID_ANY, build_time, wxDefaultPosition, wxDefaultSize);
         build_time_text->SetForegroundColour(wxColour("#FFFFFE"));
         build_time_text->SetBackgroundColour(wxColour("#00AF42"));
         vesizer->Add(build_time_text, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(5));
 #endif
-        vesizer->Add(0, 0, 1, wxEXPAND, FromDIP(5));
     }
 
     wxBoxSizer *text_sizer_horiz = new wxBoxSizer(wxHORIZONTAL);
@@ -435,7 +430,7 @@ void AboutDialog::onCopyrightBtn(wxEvent &)
 void AboutDialog::onCopyToClipboard(wxEvent&)
 {
     wxTheClipboard->Open();
-    wxTheClipboard->SetData(new wxTextDataObject(_L("Version") + " " + GUI_App::format_display_version()));
+    wxTheClipboard->SetData(new wxTextDataObject(omen_version_text()));
     wxTheClipboard->Close();
 }
 

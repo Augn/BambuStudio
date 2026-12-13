@@ -1346,11 +1346,10 @@ void MainFrame::update_title()
         return;
     m_title_cache = title;
 #ifdef __WINDOWS__
+    const wxString window_title = title.empty() ? wxString("Omen BambuStudio") : title + " - Omen BambuStudio";
     if (m_topbar)
-        m_topbar->SetTitle(title);
-    // Also reflect the "*" in the window/taskbar title, which set_project_name builds
-    // as "<name> - BambuStudio".
-    SetTitle(title + " - BambuStudio");
+        m_topbar->SetTitle(window_title);
+    SetTitle(window_title);
 #else
     SetTitle(title);
 #ifdef __APPLE__
@@ -3084,7 +3083,7 @@ static wxMenu* generate_help_menu()
 
     // About
 #ifndef __APPLE__
-    wxString about_title = wxString::Format(_L("&About %s"), SLIC3R_APP_FULL_NAME);
+    wxString about_title = wxString::Format(_L("&About %s"), "Omen Bambu Studio");
     append_menu_item(helpMenu, wxID_ANY, about_title, about_title,
             [](wxCommandEvent&) { Slic3r::GUI::about(); });
 #endif

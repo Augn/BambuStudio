@@ -90,6 +90,8 @@ void AppConfig::reset()
 // Override missing or keys with their defaults.
 void AppConfig::set_defaults()
 {
+    if (get("language").empty())
+        set("language", "zh_CN");
     if (m_mode == EAppMode::Editor) {
 #ifdef SUPPORT_AUTO_CENTER
         // Reset the empty fields to defaults.
@@ -501,7 +503,7 @@ void AppConfig::set_defaults()
         set_bool("enable_step_mesh_setting", true);
     }
     if (get("enable_beta_version_update").empty()) {
-        set_bool("enable_beta_version_update", true);
+        set_bool("enable_beta_version_update", false);
     }
     if (get("linear_defletion").empty()) {
         set("linear_defletion", "0.003");
