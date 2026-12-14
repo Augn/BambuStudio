@@ -1,6 +1,14 @@
 # Omen Windows 便携版
 
-Omen 1.0.0 基于 Bambu Studio `v02.09.02.65`，默认使用简体中文。安装目录里的 `configuration` 文件夹用于保存本版配置。请保留原程序名 `bambu-studio.exe`，以便上游组件正确识别。配置向导完成后，首页可浏览和搜索 MakerWorld。登录及下载模型需要拓竹网络插件，插件不随包分发。
+Omen 1.0.1 基于 Bambu Studio `v02.09.02.65`，默认使用简体中文。安装目录里的 `configuration` 文件夹用于保存本版配置。请保留原程序名 `bambu-studio.exe`，以便上游组件正确识别。配置向导完成后，首页可浏览和搜索 MakerWorld。登录及下载模型需要拓竹网络插件，插件不随包分发。
+
+## 局域网发送
+
+桌面端在准备和提交时检查选中的设备、连接、状态时效及打印进度。只有明确空闲或上一任务已经完成时才能进入局域网发送。双端接入经过 P2S 与 P3C 仿真，仍需在具体机型、固件和网络插件上验证。
+
+默认独立运行。需要与网页协调时，由管理员在本机为程序进程配置 `OMEN_BRIDGE_PORT` 和 `OMEN_BRIDGE_TOKEN`。端口必须指向经授权转发到同一台打印机配套桥接服务的本机回环端口。密钥使用独立随机生成的 64 位小写十六进制字符串，不要使用打印机访问码或网页密钥。缺少任一项、无法联系打印桥、设备不匹配或桥接拒绝时会中止发送。配置不随安装包分发。
+
+协调接口仅用于 Windows 的本地打印提交路径。通过本机回环向 `/omen/desktop` 发送 POST，正文为动作、Unix 秒时间戳、32 位随机十六进制请求标识、签名，以单个空格分隔。动作是 `claim` 或 `finish`。签名是以密钥的 ASCII 字节为键，对设备序列号、换行符和前三项正文计算的 HMAC-SHA256 小写十六进制字符串。成功响应为 HTTP 200，`X-Omen-Ack` 使用相同算法，前三项正文前多加 `ok `。桥接应在等待状态前占位，在确认设备空闲后才释放。云端、其他软件和未配置的客户端不受此锁约束。
 
 ## 构建 Windows x64
 
@@ -47,5 +55,5 @@ ZIP 包含程序、运行库、资源、空的 `configuration/`、上游许可�
 工具只在本地生成文件。确认对应源码已推到 `Augn/BambuStudio`，将占位符换成该版本源码的完整提交 SHA。下面的命令会创建公开发布，版本标签和 ZIP 名称必须与客户端约定完全一致。
 
 ```powershell
-gh release create omen-v1.0.0 --repo Augn/BambuStudio --target '<已推送提交>' --title 'Omen Bambu Studio 1.0.0' --notes 'Windows x64 便携版。新增 Omen 标识、简体中文默认界面和独立更新渠道。解压到新的可写目录，保留 configuration 文件夹后运行 bambu-studio.exe。源码 https://github.com/Augn/BambuStudio/tree/omen-v1.0.0' ../artifacts/Omen-BambuStudio-1.0.0-win-x64.zip ../artifacts/Omen-BambuStudio-1.0.0-win-x64.zip.sha256
+gh release create omen-v1.0.1 --repo Augn/BambuStudio --target '<已推送提交>' --title 'Omen Bambu Studio 1.0.1' --notes 'Windows x64 便携版。新增 Omen 标识、简体中文默认界面和独立更新渠道。解压到新的可写目录，保留 configuration 文件夹后运行 bambu-studio.exe。源码 https://github.com/Augn/BambuStudio/tree/omen-v1.0.1' ../artifacts/Omen-BambuStudio-1.0.1-win-x64.zip ../artifacts/Omen-BambuStudio-1.0.1-win-x64.zip.sha256
 ```

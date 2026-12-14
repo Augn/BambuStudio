@@ -121,6 +121,8 @@ $notice = @"
 Omen Bambu Studio $version · Windows x64 便携版
 本版本由 Omen 基于 Bambu Studio 修改，并非拓竹官方发行版。
 修改内容包括 Omen 标识、简体中文默认界面和 Omen 软件更新渠道。
+局域网发送前会检查设备和状态。网页与桌面同时发送时的互斥需要另行配置配套打印桥，默认不启用。
+双端接入已进行模拟测试，真机兼容性有待验证。请勿在两端同时发送同一任务。
 原作者及贡献者保留各自版权。授权条款见随附的 GNU AGPL v3 许可证 LICENSE。
 本地源码包 Omen-BambuStudio-$version-source.zip
 公开发布后的源码标签 https://github.com/Augn/BambuStudio/tree/omen-v$version

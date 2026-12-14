@@ -1,4 +1,5 @@
 #include "PrintJob.hpp"
+#include "slic3r/GUI/OmenDesktopLane.hpp"
 #include <regex>
 #include <algorithm>
 #include <chrono>
@@ -756,6 +757,25 @@ void PrintJob::process()
         return normalized_status == "IDLE" || normalized_status == "FINISH" || normalized_status == "FAILED";
     };
 
+    // Reserve on the worker thread, after export and immediately before the
+    // local plug-in starts. This never touches a GUI-owned MachineObject.
+    auto send_lan = [&](BBL::PrintParams& local) {
+#ifdef _WIN32
+        OmenDesktop::Transfer transfer;
+        if (!transfer.claim(local.dev_id)) {
+            this->show_error_info(wxString::FromUTF8("未取得发送权限。请检查公司打印桥连接、网页任务和设备状态，确认空闲后再试。"), 0, "", "");
+            return false;
+        }
+        if (was_canceled()) return false;
+#endif
+        result = m_agent->start_local_print(local, update_fn, cancel_fn);
+#ifdef _WIN32
+        if (!transfer.finish())
+            BOOST_LOG_TRIVIAL(warning) << "Omen bridge did not confirm transfer completion. Check the machine before retrying.";
+#endif
+        return true;
+    };
+
     if (m_add_to_print_queue) {
         this->update_status(curr_percent, _L("Adding print job to queue"));
         std::string queue_response;
@@ -805,7 +825,7 @@ void PrintJob::process()
                         curr_percent = 85;
                         this->update_status(curr_percent, get_route_status_msg());
                         BOOST_LOG_TRIVIAL(info) << "print_job: try lan direct fallback after cloud failure";
-                        result = m_agent->start_local_print(local_params, update_fn, cancel_fn);
+                        if (!send_lan(local_params)) return;
                         if (result < 0) {
                             BOOST_LOG_TRIVIAL(warning) << "print_job: lan direct fallback failed, ret=" << result;
                             restore_cloud_error_info();
@@ -818,7 +838,7 @@ void PrintJob::process()
         if (this->has_sdcard || this->could_emmc_print) {
             attempt_route = SendAttemptRoute::Default;
             this->update_status(curr_percent, _L("Sending print job over LAN"));
-            result = m_agent->start_local_print(params, update_fn, cancel_fn);
+            if (!send_lan(params)) return;
         } else {
             this->update_status(curr_percent, _L("Storage needs to be inserted before printing via LAN."));
             return;

@@ -1,4 +1,5 @@
 #include "SelectMachine.hpp"
+#include "OmenLanGuard.hpp"
 #include "MaterialItemHotend.hpp"
 #include "QueuePrintContext.hpp"
 #include "I18N.hpp"
@@ -3623,8 +3624,45 @@ void SelectMachineDialog::on_send_print()
     if (!dev) return;
 
     MachineObject* obj_ = dev->get_selected_machine();
-    assert(obj_->get_dev_id() == m_printer_last_select);
-    if (obj_ == nullptr) { return; }
+    const std::string expected_id = m_printer_last_select;
+    if (!obj_ || obj_->get_dev_id() != expected_id) {
+        show_status(PrintDialogStatus::PrintStatusInvalidPrinter);
+        return;
+    }
+
+    // Keep all device reads on the UI thread. Preparing a large plate may yield
+    // to events that replace the selected machine or report another client's job.
+    const bool lan = obj_->is_lan_mode_printer();
+    const auto machine_token = obj_->get_token();
+    const auto can_submit = [&]() {
+        using OmenLanGuard::Decision;
+        MachineObject* current = dev->get_selected_machine();
+        auto decision = Decision::Changed;
+        if (current && current == obj_ && !machine_token.expired() && m_printer_last_select == expected_id &&
+            current->get_dev_id() == expected_id && current->is_lan_mode_printer() == lan) {
+            if (!lan) return true;
+            const bool busy = current->is_in_upgrading() || current->is_system_printing() ||
+                              current->ams_status_main == AMS_STATUS_MAIN_COLD_PULL ||
+                              current->ams_status_main == AMS_STATUS_MAIN_FILAMENT_CHANGE;
+            decision = OmenLanGuard::check(expected_id, current->get_dev_id(),
+                current->is_online() && current->is_connected(), current->is_info_ready(), current->print_status,
+                OmenLanGuard::push_age_ms(std::chrono::system_clock::now(), current->last_push_time),
+                busy, static_cast<std::int64_t>(PUSHINFO_TIMEOUT));
+        }
+        if (decision == Decision::Ready) return true;
+
+        if (m_is_in_sending_mode) prepare_mode();
+        m_pre_print_checker.clear();
+        if (decision == Decision::Changed)
+            show_status(PrintDialogStatus::PrintStatusInvalidPrinter, {wxString::FromUTF8("打印机选择已变化，请重新选择后发送。")});
+        else if (decision == Decision::Busy)
+            show_status(PrintDialogStatus::PrintStatusInPrinting, {wxString::FromUTF8("打印机正在执行其他操作，本次任务未发送。")});
+        else
+            show_status(PrintDialogStatus::PrintStatusReadingTimeout, {wxString::FromUTF8("无法确认打印机空闲，请刷新设备状态后重试。")});
+        update_print_status_msg();
+        return false;
+    };
+    if (!can_submit()) return;
 
     if (!DevMappingUtil::is_valid_mapping_result(obj_, m_ams_mapping_result)) {
         BOOST_LOG_TRIVIAL(error) << "print_job: invalid mapping";
@@ -3708,7 +3746,7 @@ void SelectMachineDialog::on_send_print()
         }
 
         // export config 3mf if needed
-        if (!obj_->is_lan_mode_printer() || m_add_to_queue) {
+        if (!lan || m_add_to_queue) {
             result = m_plater->export_config_3mf(m_print_plate_idx);
             if (result < 0) {
                 BOOST_LOG_TRIVIAL(info) << "export_config_3mf failed, result = " << result;
@@ -3722,7 +3760,8 @@ void SelectMachineDialog::on_send_print()
         }
     }
 
-    m_print_job = std::make_shared<PrintJob>(m_status_bar, m_plater, m_printer_last_select);
+    if (!can_submit()) return;
+    m_print_job = std::make_shared<PrintJob>(m_status_bar, m_plater, expected_id);
     if (is_imported_3mf)
         m_print_job->set_imported_3mf_path(m_plater->get_3mf_filename());
     m_print_job->set_add_to_print_queue(m_add_to_queue);
@@ -3868,6 +3907,7 @@ void SelectMachineDialog::on_send_print()
         agent->track_update_property(dev_ota_str, obj_->get_ota_version());
     }
 
+    if (!can_submit()) return;
     m_print_job->start();
     BOOST_LOG_TRIVIAL(info) << "print_job: start print job";
 }
@@ -4881,6 +4921,10 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
         return;
     } else if (obj_->is_in_printing() || obj_->ams_status_main == AMS_STATUS_MAIN_FILAMENT_CHANGE) {
         show_status(PrintDialogStatus::PrintStatusInPrinting);
+        return;
+    } else if (obj_->is_lan_mode_printer() && (!obj_->is_online() || !obj_->is_connected() ||
+               !OmenLanGuard::printable(obj_->print_status))) {
+        show_status(PrintDialogStatus::PrintStatusReadingTimeout, {wxString::FromUTF8("无法确认打印机空闲，请刷新设备状态后重试。")});
         return;
     } else if (!obj_->GetConfig()->SupportPrintWithoutSD() && (obj_->GetStorage()->get_sdcard_state() == DevStorage::SdcardState::NO_SDCARD)) {
         show_status(PrintDialogStatus::PrintStatusNoSdcard);

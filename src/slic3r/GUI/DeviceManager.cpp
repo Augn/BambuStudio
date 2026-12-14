@@ -1,5 +1,6 @@
 #include "libslic3r/libslic3r.h"
 #include "DeviceManager.hpp"
+#include "OmenLanGuard.hpp"
 #include "libslic3r/Time.hpp"
 #include "libslic3r/Thread.hpp"
 #include "slic3r/Utils/BBLUtil.hpp"
@@ -2646,6 +2647,11 @@ bool MachineObject::is_info_ready(bool check_version) const
     }
 
     std::chrono::system_clock::time_point curr_time = std::chrono::system_clock::now();
+    if (is_lan_mode_printer()) {
+        const auto age_ms = OmenLanGuard::push_age_ms(curr_time, last_push_time);
+        return m_full_msg_count > 0 && m_push_count > 0 && OmenLanGuard::fresh(age_ms, PUSHINFO_TIMEOUT);
+    }
+
     auto diff = std::chrono::duration_cast<std::chrono::microseconds>(last_push_time - curr_time);
     if (m_full_msg_count > 0 && m_push_count > 0 && diff.count() < PUSHINFO_TIMEOUT) {
         return true;
@@ -3286,7 +3292,13 @@ int MachineObject::parse_json(std::string tunnel, std::string payload, bool key_
 
                 if (jj["command"].get<std::string>() == "push_status") {
                     m_push_count++;
-                    last_push_time = last_update_time;
+                    // A partial LAN push cannot refresh an old IDLE observation. Only a
+                    // parsed state from the full (or reconstructed) report can do so.
+                    const bool lan_push = is_lan_mode_printer();
+                    if (!lan_push)
+                        last_push_time = last_update_time;
+                    else if (jj.contains("gcode_state"))
+                        last_push_time = {};
 #pragma region printing
                     // U0 firmware
                     if (jj.contains("print_type")) {
@@ -3417,6 +3429,7 @@ int MachineObject::parse_json(std::string tunnel, std::string payload, bool key_
 #pragma region print_task
                     if (jj.contains("gcode_state")) {
                         this->set_print_state(jj["gcode_state"].get<std::string>());
+                        if (lan_push) last_push_time = last_update_time;
                     }
                     if (jj.contains("job_id")) {
                         is_support_wait_sending_finish = true;
